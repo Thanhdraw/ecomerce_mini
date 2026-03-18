@@ -88,68 +88,51 @@ public class OrderService {
         }
         return Optional.empty();
     }
+
+
     @Transactional
     public OrderResponse createOrder(CreateOrderRequest createOrderRequest) {
-        // 1. Khởi tạo Entity Cha
-        OrderEntity orderEntity = new OrderEntity();
-        orderEntity.setOrderDate(LocalDateTime.now());
+        OrderEntity orderEntity  = new OrderEntity();
         orderEntity.setStatus(OrderStatus.PENDING);
-
-        double totalAmount = 0;
+        orderEntity.setOrderDate(LocalDateTime.now());
+        double totalAmout = 0;
         List<OrderItemEntity> orderItems = new ArrayList<>();
-
-        // 2. Xử lý danh sách món hàng
-        for (OrderItemRequest itemReq : createOrderRequest.getOrderItems()) {
-            // Dùng findById có sẵn của JpaRepository
-            ProductEntity product = productRepository.findById(itemReq.getProductId())
-                    .orElseThrow(() -> new RuntimeException("Sản phẩm không tồn tại với ID: " + itemReq.getProductId()));
-
+        for (OrderItemRequest orderItemRequest : createOrderRequest.getOrderItems()) {
             OrderItemEntity orderItemEntity = new OrderItemEntity();
-            orderItemEntity.setId(orderEntity.getId());
-            orderItemEntity.setProduct(product);
-            orderItemEntity.setOrder(orderEntity); // Quan trọng: Liên kết ngược lại cha
-            orderItemEntity.setQuantity(itemReq.getQuantity());
-            orderItemEntity.setPrice(BigDecimal.valueOf(product.getPrice()));
-
-            totalAmount += itemReq.getQuantity() * product.getPrice();
+            ProductEntity productEntity = productRepository.findById(orderItemRequest.getProductId()).orElseThrow(()->new RuntimeException("Product not found"));
+            orderItemEntity.setProduct(productEntity);
+            orderItemEntity.setQuantity(orderItemRequest.getQuantity());
+            orderItemEntity.setPrice(BigDecimal.valueOf(productEntity.getPrice()));
+            orderItemEntity.setOrder(orderEntity);
+            if(productEntity.getStock() < orderItemRequest.getQuantity()){
+                throw new RuntimeException("Sản phẩm"+ productEntity.getName() + " không đủ");
+            }
+            productEntity.setStock(productEntity.getStock() - orderItemRequest.getQuantity());
+            totalAmout += orderItemRequest.getQuantity() *  productEntity.getPrice();
             orderItems.add(orderItemEntity);
         }
-
-        // 3. Gán dữ liệu và Lưu vào Database
         orderEntity.setOrderItems(orderItems);
-        orderEntity.setTotalAmount(BigDecimal.valueOf(totalAmount));
-
-        // Nhờ CascadeType.ALL, lệnh save này sẽ lưu cả Order và OrderItems
+        orderEntity.setTotalAmount(BigDecimal.valueOf(totalAmout));
         orderRepository.save(orderEntity);
-
-        // 4. Mapping sang Response (Stream trên danh sách Entity vừa tạo)
         OrderResponse orderResponse = new OrderResponse();
         orderResponse.setId(orderEntity.getId());
-        System.out.println(orderEntity.getId());
         orderResponse.setOrderStatus(orderEntity.getStatus());
         orderResponse.setOrderDate(orderEntity.getOrderDate());
         orderResponse.setTotalAmount(orderEntity.getTotalAmount());
-
-        List<OrderItemResponse> itemResponseList = orderItems.stream().map(itemEntity -> {
-            OrderItemResponse itemRes = new OrderItemResponse();
-            itemRes.setQuantity(itemEntity.getQuantity());
-            itemRes.setPrice(itemEntity.getPrice());
-            itemRes.setOrderId(orderEntity.getId());
-            // Map thông tin Product chi tiết
-            ProductResponse prodRes = new ProductResponse();
-            prodRes.setId(itemEntity.getProduct().getId());
-            prodRes.setName(itemEntity.getProduct().getName());
-            prodRes.setPrice(itemEntity.getProduct().getPrice());
-
-            if (itemEntity.getProduct().getCategory() != null) {
-                prodRes.setCategoryName(itemEntity.getProduct().getCategory().getName());
-            }
-
-            itemRes.setProduct(prodRes);
-            return itemRes;
+        List<OrderItemResponse> orderItemResponseList = orderEntity.getOrderItems().stream().map(orderItemEntity -> {
+            OrderItemResponse orderItemResponse = new OrderItemResponse();
+            orderItemResponse.setOrderId(orderEntity.getId());
+            orderItemResponse.setPrice(orderItemEntity.getPrice());
+            orderItemResponse.setQuantity(orderItemEntity.getQuantity());
+            ProductResponse productResponse = new ProductResponse();
+            productResponse.setId(orderItemEntity.getProduct().getId());
+            productResponse.setName(orderItemEntity.getProduct().getName());
+            productResponse.setPrice(orderItemEntity.getProduct().getPrice());
+            productResponse.setCategoryName(orderItemEntity.getProduct().getCategory().getName());
+            orderItemResponse.setProduct(productResponse);
+            return orderItemResponse;
         }).toList();
-
-        orderResponse.setOrderItems(itemResponseList);
+        orderResponse.setOrderItems(orderItemResponseList);
         return orderResponse;
     }
 

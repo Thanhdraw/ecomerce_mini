@@ -18,6 +18,8 @@ public class ProductEntity {
 
     private double price;
 
+    private Integer stock;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id")
     private CategoryEntity category;
